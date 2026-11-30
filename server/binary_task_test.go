@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -180,5 +182,31 @@ func TestCreateBinaryRETaskDomainLikeFilenameSeedsNoTarget(t *testing.T) {
 	_ = json.Unmarshal(nodes[0].Payload, &p)
 	if p.Summary != binaryREDirective(artifactPath) {
 		t.Fatalf("summary = %q", p.Summary)
+	}
+}
+
+func TestValidateArtifactPathSymlinkEscape(t *testing.T) {
+	root := t.TempDir()
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.bin")
+	if err := os.WriteFile(secret, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(root, "evil.bin")
+	if err := os.Symlink(secret, link); err != nil {
+		t.Skip("symlink unsupported: ", err)
+	}
+	if _, err := validateArtifactPathIn(link, root); err == nil {
+		t.Fatalf("symlink escaping root must be rejected")
+	}
+	regular := filepath.Join(root, "ok.bin")
+	if err := os.WriteFile(regular, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := validateArtifactPathIn(regular, root); err != nil {
+		t.Fatalf("regular path rejected: %v", err)
+	}
+	if _, err := validateArtifactPathIn(filepath.Join(root, "missing.bin"), root); err != nil {
+		t.Fatalf("non-existent path must pass string validation: %v", err)
 	}
 }

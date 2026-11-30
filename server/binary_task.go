@@ -29,6 +29,13 @@ type binaryTaskReq struct {
 // directory that merely shares the prefix like "/data/rea/artifacts-evil").
 // It validates the path string only — the file need not exist.
 func validateArtifactPath(path string) (string, error) {
+	return validateArtifactPathIn(path, reaArtifactsDir)
+}
+
+// validateArtifactPathIn is validateArtifactPath against an explicit root.
+// If the path exists, symlinks are resolved and the resolved path must still
+// be under the (resolved) root; non-existent paths keep string-only checks.
+func validateArtifactPathIn(path, root string) (string, error) {
 	if strings.TrimSpace(path) == "" {
 		return "", fmt.Errorf("path is required")
 	}
@@ -36,8 +43,20 @@ func validateArtifactPath(path string) (string, error) {
 	if !filepath.IsAbs(clean) {
 		return "", fmt.Errorf("path must be absolute")
 	}
-	if clean != reaArtifactsDir && !strings.HasPrefix(clean, reaArtifactsDir+string(filepath.Separator)) {
-		return "", fmt.Errorf("path must be under %s", reaArtifactsDir)
+	under := func(p, r string) bool {
+		return p == r || strings.HasPrefix(p, r+string(filepath.Separator))
+	}
+	if !under(clean, root) {
+		return "", fmt.Errorf("path must be under %s", root)
+	}
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		resolvedRoot := root
+		if rr, rerr := filepath.EvalSymlinks(root); rerr == nil {
+			resolvedRoot = rr
+		}
+		if !under(resolved, resolvedRoot) {
+			return "", fmt.Errorf("path must be under %s (symlink escapes root)", root)
+		}
 	}
 	return clean, nil
 }
@@ -90,12 +109,16 @@ func (s *Server) createBinaryRETask(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			log.Printf("[binary-task] task %s: UpsertApp 失败: %v", t.ID, err)
+			writeErr(w, 500, "failed to register artifact asset: "+err.Error())
+			return
 		} else if assetID > 0 {
 			// Anchor the asset to the task via ARTEX's established mechanism
 			// (mirrors seed()'s root-asset anchoring in server.go): record task
 			// provenance, then link the asset from the task's origin fact.
 			if err := as.SetTaskAssetSource(taskID, assetID, "task", "二进制交付物逆向任务初始化", nil); err != nil {
 				log.Printf("[binary-task] task %s: SetTaskAssetSource 失败: %v", t.ID, err)
+				writeErr(w, 500, "failed to anchor artifact asset: "+err.Error())
+				return
 			}
 			if begin, _ := t.Store.OriginFactID(); begin > 0 {
 				_ = t.Store.Anchor(begin, assetID)
