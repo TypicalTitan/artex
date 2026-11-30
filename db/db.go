@@ -249,6 +249,17 @@ ON CONFLICT (name) DO NOTHING`,
 		`["@playwright/mcp","--headless"]`); err != nil {
 		return fmt.Errorf("seed browser mcp: %w", err)
 	}
+	// Seed the built-in REA (Reverse Engineer Anything) stdio MCP server — enabled.
+	// Families: session (mandatory triage floor) + native deep analysis + evidence
+	// paging + unpacking. Insert only if absent so user edits survive restarts.
+	if _, err := d.Exec(`
+INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
+VALUES ('rea', 'stdio', '/usr/local/bin/rea', $1, $2, true)
+ON CONFLICT (name) DO NOTHING`,
+		`["mcp"]`,
+		`{"REA_ANALYSIS_PROVIDER":"ghidra","REA_MCP_TOOL_FAMILIES":"session,native,direct,enhanced,application,artifact","REA_GHIDRA_PROJECT_PATH":"/data/rea/ghidra","REA_GHIDRA_STARTUP_TIMEOUT_MS":"1800000"}`); err != nil {
+		return fmt.Errorf("seed rea mcp: %w", err)
+	}
 	// NOTE: the placeholder ScopeSentry data-source MCP (empty URL + empty X-API-Key,
 	// disabled) is seeded directly in schema.sql §F so a raw `psql < schema.sql` init
 	// also gets it. schema.sql is Exec'd on every startup, so it stays idempotent.
