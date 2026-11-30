@@ -166,3 +166,22 @@ func TestSeedReaMcpServer(t *testing.T) {
 		t.Fatalf("REA_MCP_TOOL_FAMILIES=%q must include the session triage floor", env["REA_MCP_TOOL_FAMILIES"])
 	}
 }
+
+// TestSeedBinaryRePentestSkillVisibility verifies the binary-re-pentest skill is
+// made visible to the engine worker by default (keyed by skill directory name).
+func TestSeedBinaryRePentestSkillVisibility(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	defer d.Close()
+
+	var enabled bool
+	if err := d.QueryRow(`SELECT v.enabled FROM agent_skill_visibility v JOIN agents a ON a.id=v.agent_id WHERE a.key='worker' AND v.skill_name='binary-re-pentest'`).
+		Scan(&enabled); err != nil {
+		t.Fatalf("worker/binary-re-pentest visibility row: %v", err)
+	}
+	if !enabled {
+		t.Fatal("binary-re-pentest should be enabled for worker")
+	}
+}
