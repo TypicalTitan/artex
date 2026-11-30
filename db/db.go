@@ -257,7 +257,7 @@ INSERT INTO mcp_servers(name, transport, command, args, env, enabled)
 VALUES ('rea', 'stdio', '/usr/local/bin/rea', $1, $2, true)
 ON CONFLICT (name) DO NOTHING`,
 		`["mcp"]`,
-		`{"REA_ANALYSIS_PROVIDER":"ghidra","REA_MCP_TOOL_FAMILIES":"session,native,direct,enhanced,application,artifact","REA_GHIDRA_PROJECT_PATH":"/data/rea/ghidra","REA_GHIDRA_STARTUP_TIMEOUT_MS":"1800000"}`); err != nil {
+		`{"REA_ANALYSIS_PROVIDER":"ghidra","REA_MCP_TOOL_FAMILIES":"session,native,direct,enhanced,application,artifact","REA_GHIDRA_STARTUP_TIMEOUT_MS":"1800000"}`); err != nil {
 		return fmt.Errorf("seed rea mcp: %w", err)
 	}
 	// NOTE: the placeholder ScopeSentry data-source MCP (empty URL + empty X-API-Key,

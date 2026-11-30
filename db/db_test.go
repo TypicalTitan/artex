@@ -154,7 +154,7 @@ func TestSeedReaMcpServer(t *testing.T) {
 	if err := json.Unmarshal(envRaw, &env); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"REA_ANALYSIS_PROVIDER", "REA_MCP_TOOL_FAMILIES", "REA_GHIDRA_PROJECT_PATH", "REA_GHIDRA_STARTUP_TIMEOUT_MS"} {
+	for _, k := range []string{"REA_ANALYSIS_PROVIDER", "REA_MCP_TOOL_FAMILIES", "REA_GHIDRA_STARTUP_TIMEOUT_MS"} {
 		if env[k] == "" {
 			t.Fatalf("env missing %s: %v", k, env)
 		}
