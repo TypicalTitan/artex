@@ -3,7 +3,9 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,5 +112,76 @@ WHERE a.key = 'planner'`).Scan(&plannerVars); err != nil {
 	}
 	if agents != wantAgents {
 		t.Fatalf("after re-open want %d agents, got %d", wantAgents, agents)
+	}
+}
+
+// TestSeedReaMcpServer verifies the built-in REA (reverse-engineering) stdio MCP
+// server row is seeded with the fixed command/args/env, including the mandatory
+// "session" triage tool family.
+func TestSeedReaMcpServer(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	defer d.Close()
+
+	var (
+		transport, command string
+		argsRaw, envRaw    []byte
+		enabled            bool
+	)
+	if err := d.QueryRow(`SELECT transport, command, args, env, enabled FROM mcp_servers WHERE name='rea'`).
+		Scan(&transport, &command, &argsRaw, &envRaw, &enabled); err != nil {
+		t.Fatalf("rea mcp row: %v", err)
+	}
+	if transport != "stdio" {
+		t.Fatalf("transport=%q, want stdio", transport)
+	}
+	if command != "/usr/local/bin/rea" {
+		t.Fatalf("command=%q, want /usr/local/bin/rea", command)
+	}
+	if !enabled {
+		t.Fatal("rea mcp should be enabled")
+	}
+	var args []string
+	if err := json.Unmarshal(argsRaw, &args); err != nil {
+		t.Fatal(err)
+	}
+	if len(args) != 1 || args[0] != "mcp" {
+		t.Fatalf("args=%v, want [mcp]", args)
+	}
+	var env map[string]string
+	if err := json.Unmarshal(envRaw, &env); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"REA_ANALYSIS_PROVIDER", "REA_MCP_TOOL_FAMILIES", "REA_GHIDRA_STARTUP_TIMEOUT_MS"} {
+		if env[k] == "" {
+			t.Fatalf("env missing %s: %v", k, env)
+		}
+	}
+	if env["REA_ANALYSIS_PROVIDER"] != "ghidra" {
+		t.Fatalf("REA_ANALYSIS_PROVIDER=%q, want ghidra", env["REA_ANALYSIS_PROVIDER"])
+	}
+	if !strings.Contains(","+env["REA_MCP_TOOL_FAMILIES"]+",", ",session,") {
+		t.Fatalf("REA_MCP_TOOL_FAMILIES=%q must include the session triage floor", env["REA_MCP_TOOL_FAMILIES"])
+	}
+}
+
+// TestSeedBinaryRePentestSkillVisibility verifies the binary-re-pentest skill is
+// made visible to the engine worker by default (keyed by skill directory name).
+func TestSeedBinaryRePentestSkillVisibility(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	defer d.Close()
+
+	var enabled bool
+	if err := d.QueryRow(`SELECT v.enabled FROM agent_skill_visibility v JOIN agents a ON a.id=v.agent_id WHERE a.key='worker' AND v.skill_name='binary-re-pentest'`).
+		Scan(&enabled); err != nil {
+		t.Fatalf("worker/binary-re-pentest visibility row: %v", err)
+	}
+	if !enabled {
+		t.Fatal("binary-re-pentest should be enabled for worker")
 	}
 }

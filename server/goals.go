@@ -25,13 +25,13 @@ type goalSpec struct {
 //     分解完再 engine.Run —— 引擎在 goal 节点就绪后才启动,避免 planner 抢在 goal 之前跑的竞态。
 //
 // 异步(goroutine)所以调用方立即返回,两条路径行为一致:秒建任务、后台拆目标。
-func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
+func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool, firstIntentText string) {
 	if !s.engine.beginTaskOperation(t.ID) {
 		return
 	}
 	s.seed(t, seedText)
 	if seedFirstIntent {
-		s.seedFirstIntent(t)
+		s.seedFirstIntent(t, firstIntentText)
 	}
 	s.engine.decInflight(t.ID)
 	if _, err := s.admitTask(t, "bootstrap"); err != nil {
