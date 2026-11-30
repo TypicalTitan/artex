@@ -115,3 +115,70 @@ func TestCreateBinaryRETaskRejectsPathOutsideArtifactsDir(t *testing.T) {
 		}
 	}
 }
+
+// TestCreateBinaryRETaskDomainLikeFilenameSeedsNoTarget guards against a
+// domain-like artifact filename being parsed by seed() into a real network
+// target asset, while the app asset, its task anchor and the RE directive
+// remain intact.
+func TestCreateBinaryRETaskDomainLikeFilenameSeedsNoTarget(t *testing.T) {
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) - skipping", err)
+	}
+	defer m.Close()
+	s := newAdmissionTestServer(m, nil)
+
+	artifactPath := "/data/rea/artifacts/app.example.com.apk"
+	body, _ := json.Marshal(map[string]string{"path": artifactPath})
+	w := httptest.NewRecorder()
+	s.createBinaryRETask(w, httptest.NewRequest("POST", "/api/tasks/binary", bytes.NewReader(body)))
+	if w.Code != 201 {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := m.Task(resp.ID)
+	taskID, _ := strconv.ParseInt(resp.ID, 10, 64)
+
+	// Every asset linked to the task: only the artifact app asset may exist.
+	for _, typ := range []string{"root_domain", "http_service", "subdomain", "ip", "service"} {
+		got, err := m.Assets().QueryByTask(taskID, typ, 10, 0)
+		if err != nil {
+			t.Fatalf("QueryByTask(%s): %v", typ, err)
+		}
+		if len(got) != 0 {
+			t.Fatalf("filename-derived %s asset created: %+v", typ, got[0])
+		}
+	}
+	apps, err := m.Assets().QueryByTask(taskID, "app", 10, 0)
+	if err != nil || len(apps) != 1 || apps[0].AppDescription != artifactPath {
+		t.Fatalf("app assets = %v err=%v, want exactly the artifact", apps, err)
+	}
+
+	// Anchor from the origin fact to the app asset still exists.
+	origin, err := task.Store.OriginFactID()
+	if err != nil || origin <= 0 {
+		t.Fatalf("origin fact: %d %v", origin, err)
+	}
+	var n int
+	if err := m.PG().QueryRow(`SELECT count(*) FROM exploration_anchors WHERE node_id=$1 AND asset_id=$2`, origin, apps[0].ID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("anchor count = %d err=%v", n, err)
+	}
+
+	// RE directive still seeded.
+	nodes, _, err := task.Store.NodesPage(db.NodeFilter{Kinds: []string{db.KindIntent}}, 1, 1)
+	if err != nil || len(nodes) != 1 {
+		t.Fatalf("newest intent: nodes=%d err=%v", len(nodes), err)
+	}
+	var p struct {
+		Summary string `json:"summary"`
+	}
+	_ = json.Unmarshal(nodes[0].Payload, &p)
+	if p.Summary != binaryREDirective(artifactPath) {
+		t.Fatalf("summary = %q", p.Summary)
+	}
+}

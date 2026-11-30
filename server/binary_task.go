@@ -106,6 +106,10 @@ func (s *Server) createBinaryRETask(w http.ResponseWriter, r *http.Request) {
 	log.Printf("[binary-task] 新建二进制逆向任务 #%s 制品: %s", t.ID, cleanPath)
 	// R6: seed_first_intent=true AND first_intent_text=<RE directive> must both
 	// be set — first_intent_text is ignored unless seed_first_intent is true.
-	s.launchTask(t, description+" "+goal, true, binaryREDirective(cleanPath))
+	// seedText is a fixed string with no domain/IP/URL token: seed() would otherwise
+	// parse a domain-like artifact filename (e.g. app.example.com.apk) into a real
+	// network target asset. The origin fact anchored above is created at task
+	// creation, independent of seed(), so anchoring is unaffected.
+	s.launchTask(t, "二进制逆向任务", true, binaryREDirective(cleanPath))
 	writeJSON(w, 201, taskDTO(t, s.resolvedTaskStatus(t)))
 }
